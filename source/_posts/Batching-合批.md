@@ -8,11 +8,17 @@ tags:
 - Rendering pipeline
 ---
 
+| 概念 | 是什么 | 例子 |
+|---|---|---|
+| **Shader（着色器）** | 定义顶点如何处理、颜色如何计算，以及深度、混合等渲染规则 | `URP/Lit` |
+| **Material（材质）** | 引用一个 Shader，并保存贴图、颜色、数值和关键字配置 | 使用 `URP/Lit` 的红色金属材质 |
+| **Shader Variant（Shader 变体）** | 同一个 Shader 按不同关键字组合编译出的版本 | 开启法线贴图版本、关闭法线贴图版本 |
+
 # Batching
-静态合批: 将相同材质并且始终不动的的Mesh合并成为一个大Mesh，然后由CPU合并为一个批次发送给GPU处理,从而减少DrawCall带来的消耗。
-动态合批: 相同材质并且会动的物体Mesh合并成为一个大Mesh
-SRP Batcher: 将多个网格合并成单个批次进行渲染，从而提高性能。与其他合批不同，SRP Batcher将未改变属性的Mesh缓存起来，从而减少消耗
-GPU Instancing: 使用一个DrawCall渲染多个相同材质的网格对象（如场景中大量重复的物体如树木和草地等），从而减少CPU和GPU的开销
+静态合批: 相同材质并且始终不动的的Mesh合并成为一个大Mesh，然后由CPU合并为一个批次发送给GPU处理，从而减少DrawCall。
+动态合批: 相同材质并且会动的物体Mesh，CPU 每帧将符合条件的小网格顶点转换到世界空间，再合并提交
+SRP Batcher: 同样的Shader变体，开启一个GPU常量缓冲区，一组可以沿着高效路径连续提交的绘制，但不会将多个网格合并成单个批次进行渲染，不减少DrawCall但能提高性能
+GPU Instancing: 同样的Mesh（但允许不同的位置、颜色信息）同样的Shader变体，使用一个DrawCall渲染多个共享同一材质（但可以有实例属性）的Mesh，比如不同颜色可以作为实例属性提供，不需要单独创建材质
 
 ## Static Batching
 针对静态物体（勾选 Static）。在构建时，Unity 把所有使用相同材质的静态 mesh 合并成一个大 mesh，存到内存里。运行时一次 Draw Call 画完。
@@ -50,8 +56,7 @@ Unity 的 Dynamic Batching（动态批处理）是自动触发的。只要启用
 代价是 CPU 每帧都要做合并，物体多了反而更慢。
 
 ## SRP Batcher 
-Batches draw calls by grouping objects that use the same shader variant, reducing SetPass calls
-Shader properties stored in GPU buffers instead of individual material constants
+SRP Batcher 将各个材质的 UnityPerMaterial 数据持久保存在 GPU 内存中。材质数据没有变化时，就不必在每次绘制时重新上传。
 
 创建大型 GPU 缓冲区: 在每一帧开始时，SRP Batcher 会在 GPU 上开辟一个巨大的、持久化的缓冲区 (在现代图形API中通常是 Constant Buffer 或 UBO)。
 打包所有数据: 它会遍历所有使用相同 Shader Variant（着色器变体）的物体，把它们的材质属性（颜色、向量、浮点数等）全部打包塞进这个大缓冲区里。
@@ -155,7 +160,7 @@ Both Dynamic Batching and SRP Batcher are triggered automatically in Unity when 
 * SRP batcher automatically batches during render loop when objects use compatible shader variants enabled in the render pipeline settings (Window → Rendering → Render Pipeline → Universal Render Pipeline → General → SRP Batcher)
 
 ## GPU Instancing
-针对大量相同 mesh + 相同材质的物体（但允许不同的属性，比如颜色、位置）。CPU 只提交一次 mesh 数据，附带一个"实例属性数组"，GPU 自己循环绘制 N 次。
+针对大量相同 mesh + 相同材质的物体（位置、旋转、缩放可以不同；颜色等属性也可以不同）。CPU 只提交一次 mesh 数据，附带一个"实例属性数组"，GPU 自己循环绘制 N 次。
 在 Unity 中，需要在材质属性中勾选 "Enable GPU Instancing"。
 
 ```cpp
