@@ -1,7 +1,7 @@
 ---
 title: K近邻搜索问题
 date: 2026-06-04 16:18:19
-categories: Programming
+categories: Gameplay
 tags:
 - Algorithm
 ---

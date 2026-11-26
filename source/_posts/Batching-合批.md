@@ -91,6 +91,10 @@ Draw call: 每个物体最终还是需要 GPU 单独绘制一次。CPU 依然需
 
 `UnityPerDraw` 和 `UnityPerMaterial` 都是 Shader 使用的常量缓冲区（CBUFFER），区别在于数据更新频率和来源。
 
+> **`UnityPerDraw`：每次绘制使用的物体数值数据。**
+> **`UnityPerMaterial`：绘制所用材质的数值数据。**
+> **SRP Batcher：负责高效管理、复用这些数据的机制。**
+
 | 缓冲区 | 数据来源 | 常见内容 |
 |---|---|---|
 | `UnityPerDraw` | 当前绘制的 Renderer/物体 | 模型矩阵、光照贴图索引、探针数据、物体变换 |
@@ -99,14 +103,14 @@ Draw call: 每个物体最终还是需要 GPU 单独绘制一次。CPU 依然需
 关系可以理解为：
 
 > Renderer  
-> ├─ Mesh / Transform ──────> UnityPerDraw  
+> ├─ Mesh / Transform ──────> UnityPerDraw
 > └─ Material  
-> └─ Shader Properties ──> UnityPerMaterial  
+>   └─ Shader Properties ──> UnityPerMaterial
 
 例如两个 Renderer 共用一个 Material：
 
 > Renderer A：自己的 UnityPerDraw ─┐  
-> ├─ 共用 UnityPerMaterial  
+>                                 ├─ 共用 UnityPerMaterial  
 > Renderer B：自己的 UnityPerDraw ─┘  
 
 因此它们颜色、粗糙度等材质属性相同，但模型矩阵不同。
