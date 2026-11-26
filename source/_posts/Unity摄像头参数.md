@@ -101,6 +101,30 @@ Enables Dynamic Resolution rendering for this camera.
 ## Target Display(目标显示器): 
 A camera has up to 8 target display settings. The camera can be controlled to render to one of up to 8 monitors. This is supported only on PC, Mac and Linux. In Game View the chosen display in the Camera Inspector will be shown.
 
+# URP Camera
+**URP相机** 和 **Built-in相机**本质上是同一个 Camera 组件，区别在于 “背后的渲染管线怎么使用它”。
+位置、旋转、透视／正交、FOV、近远裁剪面、Culling Mask 等基础概念基本相同，URP 会额外添加 Universal Additional Camera Data，扩展相机设置，所以 Inspector 看起来不一样。
+
+## Render Type
+Built-in 相机主要靠每台相机的顺序和清屏设置来组合；URP 相机则把这种组合显式做成了 Camera Stack。
+Base 开始画一张图，Overlay 在这张图上接着画。
+
+Base：基础相机
+- **可以独立渲染**，输出到屏幕或 Render Texture。
+- 也可以作为 Camera Stack 的起点，后面接多个 Overlay 相机。
+
+Overlay：叠加相机
+- **不能独立渲染**，必须加入某个 Base 相机的 Stack；仅仅把类型改成 Overlay，并不会自动叠加。
+- 保留前面相机已经画出的颜色，在同一张画面上继续绘制。
+- 仍然有自己的视角、FOV 和 Culling Mask，所以可以专门画另一组物体。
+
+例如，可以这样分工：
+1. Base：画游戏场景。
+2. Overlay A：画单独展示的角色模型。
+3. Overlay B：画相机模式的 UI。
+实际执行顺序是 **Base → Overlay A → Overlay B**，Overlay 按 Base 的 Stack 列表从上到下渲染。Unity
+
+
 ---
 # Credits
 
