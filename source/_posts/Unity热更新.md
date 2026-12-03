@@ -161,12 +161,12 @@ luaEnv.DoString(luaTextAsset.text, "Main.lua");
 
 * HybridCLR
 
-> catalog.json  
-> "HotEntry"  
-> → hotcode_abc.bundle  
+> catalog.json
+> "HotEntry"
+> → hotcode_abc.bundle
 >
-> hotcode_abc.bundle  
-> → Game.HotUpdate.dll.bytes  
+> hotcode_abc.bundle
+> → Game.HotUpdate.dll.bytes
 
 运行时：
 ```cs
@@ -175,33 +175,33 @@ Assembly.Load(hotDllTextAsset.bytes);
 
 HybridCLR 可能还多一组
 
-> aotmetadata_abc.bundle  
-> → Game.Runtime.dll.bytes  
-> → System.dll.bytes  
+> aotmetadata_abc.bundle
+> → Game.Runtime.dll.bytes
+> → System.dll.bytes
 
 这些 AOT 元数据要在加载热更新 DLL 前处理。
 
 ## New Build / Update Build 对比
 它们的发布方式一致。第一次发包：
 
-> xLua：  
-> New Build → Lua AB + Catalog → 打入/上传  
+> xLua：
+> New Build → Lua AB + Catalog → 打入/上传
 >
-> HybridCLR：  
-> 生成 HybridCLR 必要代码  
-> → 构建 Player  
-> → 打包热更新 DLL / AOT 元数据到 AB  
-> → New Build → Catalog + AB  
+> HybridCLR：
+> 生成 HybridCLR 必要代码
+> → 构建 Player
+> → 打包热更新 DLL / AOT 元数据到 AB
+> → New Build → Catalog + AB
 
 后续只改热更逻辑：
 
 > xLua：  
-> 改 Lua → Update Previous Build → 上传新 Lua AB + Catalog  
+> 改 Lua → Update Previous Build → 上传新 Lua AB + Catalog
 >
-> HybridCLR：  
-> 编译新 HotUpdate.dll  
-> → Update Previous Build  
-> → 上传新 DLL AB + Catalog  
+> HybridCLR：
+> 编译新 HotUpdate.dll
+> → Update Previous Build
+> → 上传新 DLL AB + Catalog
 
 两者都不是二进制增量补丁：
 * 修改一个 Lua 文件，通常重下它所在的整个 Lua Bundle。

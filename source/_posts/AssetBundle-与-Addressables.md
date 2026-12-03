@@ -29,171 +29,6 @@ AB 包之间存在依赖链，必须按顺序加载：
 
 如果 bundle_texture.ab 未加载，bundle_character.ab 中的资源会出现材质丢失（粉红色）。
 
-## 打包脚本（Editor）
-```cs
-// Editor/AssetBundleBuilder.cs
-using UnityEditor;
-using System.IO;
-
-public class AssetBundleBuilder
-{
-    [MenuItem("Tools/Build AssetBundles")]
-    public static void BuildAllAB()
-    {
-        string outputPath = "Assets/StreamingAssets/AssetBundles";
-        if (!Directory.Exists(outputPath))
-            Directory.CreateDirectory(outputPath);
-
-        // BuildAssetBundleOptions.ChunkBasedCompression 使用 LZ4 压缩
-        BuildPipeline.BuildAssetBundles(
-            outputPath,
-            BuildAssetBundleOptions.ChunkBasedCompression,
-            BuildTarget.StandaloneWindows64
-        );
-
-        AssetDatabase.Refresh();
-        UnityEngine.Debug.Log("AssetBundle 构建完成");
-    }
-}
-```
-
-## 运行时加载管理器
-```cs Runtime/AssetBundleManager.cs
-using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
-
-public class AssetBundleManager : MonoBehaviour
-{
-    // 缓存已加载的 AB 包，避免重复加载
-    private Dictionary<string, AssetBundle> _loadedBundles = new();
-    
-    private string _basePath;
-
-    void Awake()
-    {
-        _basePath = Application.streamingAssetsPath + "/AssetBundles/";
-    }
-
-    // 同步加载 AB 包（会阻塞主线程，小包可用）
-    public AssetBundle LoadBundle(string bundleName)
-    {
-        if (_loadedBundles.TryGetValue(bundleName, out var cached))
-            return cached;
-
-        // 先加载依赖
-        LoadDependencies(bundleName);
-
-        var bundle = AssetBundle.LoadFromFile(_basePath + bundleName);
-        if (bundle == null)
-        {
-            Debug.LogError($"加载 AB 包失败: {bundleName}");
-            return null;
-        }
-
-        _loadedBundles[bundleName] = bundle;
-        return bundle;
-    }
-
-    // 加载依赖包（通过 Manifest 自动解析）
-    private void LoadDependencies(string bundleName)
-    {
-        // Manifest 包名与输出目录同名
-        var manifestBundle = AssetBundle.LoadFromFile(_basePath + "AssetBundles");
-        if (manifestBundle == null) return;
-
-        var manifest = manifestBundle.LoadAsset<AssetBundleManifest>("AssetBundleManifest");
-        string[] deps = manifest.GetAllDependencies(bundleName);
-
-        foreach (var dep in deps)
-        {
-            if (!_loadedBundles.ContainsKey(dep))
-            {
-                var depBundle = AssetBundle.LoadFromFile(_basePath + dep);
-                if (depBundle != null)
-                    _loadedBundles[dep] = depBundle;
-            }
-        }
-
-        manifestBundle.Unload(false); // 卸载 Manifest 包，保留已加载资源
-    }
-
-    // 异步加载 AB 包（推荐，不阻塞主线程）
-    public IEnumerator LoadBundleAsync(string bundleName, System.Action<AssetBundle> onComplete)
-    {
-        if (_loadedBundles.TryGetValue(bundleName, out var cached))
-        {
-            onComplete?.Invoke(cached);
-            yield break;
-        }
-
-        var request = AssetBundle.LoadFromFileAsync(_basePath + bundleName);
-        yield return request;
-
-        if (request.assetBundle == null)
-        {
-            Debug.LogError($"异步加载 AB 包失败: {bundleName}");
-            yield break;
-        }
-
-        _loadedBundles[bundleName] = request.assetBundle;
-        onComplete?.Invoke(request.assetBundle);
-    }
-
-    // 从已加载的包中加载具体资源
-    public T LoadAsset<T>(string bundleName, string assetName) where T : Object
-    {
-        var bundle = LoadBundle(bundleName);
-        return bundle?.LoadAsset<T>(assetName);
-    }
-
-    // 卸载 AB 包
-    // unloadAllObjects=true：同时卸载从该包加载的所有资源实例（防内存泄漏）
-    // unloadAllObjects=false：只卸载包本身，已加载的资源继续存在
-    public void UnloadBundle(string bundleName, bool unloadAllObjects = false)
-    {
-        if (_loadedBundles.TryGetValue(bundleName, out var bundle))
-        {
-            bundle.Unload(unloadAllObjects);
-            _loadedBundles.Remove(bundleName);
-        }
-    }
-
-    // 卸载所有包
-    public void UnloadAll(bool unloadAllObjects = false)
-    {
-        foreach (var bundle in _loadedBundles.Values)
-            bundle.Unload(unloadAllObjects);
-        _loadedBundles.Clear();
-    }
-}
-```
-
-## 使用示例
-```cs
-// 使用 AssetBundleManager 加载预制体并实例化
-public class GameLoader : MonoBehaviour
-{
-    [SerializeField] private AssetBundleManager _abManager;
-
-    IEnumerator Start()
-    {
-        // 异步加载包
-        AssetBundle bundle = null;
-        yield return _abManager.LoadBundleAsync("characters", b => bundle = b);
-
-        if (bundle != null)
-        {
-            // 从包中加载预制体
-            var prefab = bundle.LoadAsset<GameObject>("Hero");
-            Instantiate(prefab, Vector3.zero, Quaternion.identity);
-
-            // 资源实例化后可以卸载包（unloadAllObjects=false 保留实例）
-            _abManager.UnloadBundle("characters", false);
-        }
-    }
-}
-```
 ## 关于 catalog.json
 
 AB 是实际的数据包，可以包含：
@@ -209,13 +44,13 @@ AB 是实际的数据包，可以包含：
 
 *catalog.json* 不保存资源内容，它保存“资源怎样定位”的信息，例如：
 
-> 地址/Label/GUID  
-> → 使用哪个 Provider  
-> → 对应哪个 AssetBundle  
-> → Bundle 的远端 URL  
-> → Bundle Hash、CRC、大小  
-> → 依赖哪些其他 Bundle  
-> → 最终加载的资源类型  
+> 地址/Label/GUID
+> → 使用哪个 Provider
+> → 对应哪个 AssetBundle
+> → Bundle 的远端 URL
+> → Bundle Hash、CRC、大小
+> → 依赖哪些其他 Bundle
+> → 最终加载的资源类型
 
 所以运行时链路是：
 
@@ -270,175 +105,7 @@ Addressables 是对 AssetBundle 的高层封装，核心组件：
 > ↓  
 > 引用计数 +1，返回 AsyncOperationHandle  
 
-## 引用计数机制
 Addressables 内部维护引用计数，每次 LoadAssetAsync 计数 +1，每次 Release 计数 -1，归零时自动卸载 Bundle，这是它比原生 AB 包更安全的核心原因。
-
-## 基础加载与释放
-```cs
-// Runtime/AddressablesLoader.cs
-using System.Collections;
-using UnityEngine;
-using UnityEngine.AddressableAssets;
-using UnityEngine.ResourceManagement.AsyncOperations;
-
-public class AddressablesLoader : MonoBehaviour
-{
-    // 在 Inspector 中直接引用 Addressable 资源（推荐，类型安全）
-    [SerializeField] private AssetReferenceGameObject _heroPrefabRef;
-
-    private AsyncOperationHandle<GameObject> _loadHandle;
-
-    void Start()
-    {
-        // 方式一：通过 AssetReference（Inspector 拖拽绑定）
-        LoadViaAssetReference();
-
-        // 方式二：通过地址字符串
-        // LoadViaAddress("Hero");
-    }
-
-    // 通过 AssetReference 加载（推荐）
-    void LoadViaAssetReference()
-    {
-        _loadHandle = _heroPrefabRef.LoadAssetAsync<GameObject>();
-        _loadHandle.Completed += OnLoadComplete;
-    }
-
-    // 通过地址字符串加载
-    void LoadViaAddress(string address)
-    {
-        _loadHandle = Addressables.LoadAssetAsync<GameObject>(address);
-        _loadHandle.Completed += OnLoadComplete;
-    }
-
-    private void OnLoadComplete(AsyncOperationHandle<GameObject> handle)
-    {
-        if (handle.Status == AsyncOperationStatus.Succeeded)
-        {
-            Instantiate(handle.Result, Vector3.zero, Quaternion.identity);
-            Debug.Log("资源加载成功");
-        }
-        else
-        {
-            Debug.LogError($"资源加载失败: {handle.OperationException}");
-        }
-    }
-
-    void OnDestroy()
-    {
-        // 必须释放句柄，否则引用计数不归零，内存泄漏
-        if (_loadHandle.IsValid())
-            Addressables.Release(_loadHandle);
-    }
-}
-```
-
-## 异步实例化（更高效，跳过 LoadAsset 步骤）
-```cs
-public class AddressablesInstantiator : MonoBehaviour
-{
-    [SerializeField] private string _address;
-    private AsyncOperationHandle<GameObject> _instantiateHandle;
-
-    IEnumerator Start()
-    {
-        // InstantiateAsync 直接加载并实例化，一步到位
-        _instantiateHandle = Addressables.InstantiateAsync(
-            _address,
-            Vector3.zero,
-            Quaternion.identity
-        );
-
-        // 等待完成并显示进度
-        while (!_instantiateHandle.IsDone)
-        {
-            Debug.Log($"加载进度: {_instantiateHandle.PercentComplete:P0}");
-            yield return null;
-        }
-
-        if (_instantiateHandle.Status == AsyncOperationStatus.Succeeded)
-            Debug.Log($"实例化成功: {_instantiateHandle.Result.name}");
-    }
-
-    void OnDestroy()
-    {
-        // InstantiateAsync 创建的对象用 ReleaseInstance 释放
-        if (_instantiateHandle.IsValid())
-            Addressables.ReleaseInstance(_instantiateHandle);
-    }
-}
-```
-
-## 批量加载（LoadAssetsAsync）
-```cs
-public class AddressablesBatchLoader : MonoBehaviour
-{
-    // 通过 Label 批量加载同类资源
-    [SerializeField] private string _label = "Enemies";
-
-    private AsyncOperationHandle<IList<GameObject>> _batchHandle;
-
-    IEnumerator Start()
-    {
-        _batchHandle = Addressables.LoadAssetsAsync<GameObject>(
-            _label,
-            obj => Debug.Log($"单个资源加载完成: {obj.name}") // 每个资源加载完的回调
-        );
-
-        yield return _batchHandle;
-
-        if (_batchHandle.Status == AsyncOperationStatus.Succeeded)
-        {
-            foreach (var prefab in _batchHandle.Result)
-                Instantiate(prefab);
-        }
-    }
-
-    void OnDestroy()
-    {
-        if (_batchHandle.IsValid())
-            Addressables.Release(_batchHandle);
-    }
-}
-```
-
-## 场景加载
-```cs
-using UnityEngine.ResourceManagement.ResourceProviders;
-using UnityEngine.SceneManagement;
-
-public class AddressablesSceneLoader : MonoBehaviour
-{
-    [SerializeField] private string _sceneAddress = "Level_01";
-    private AsyncOperationHandle<SceneInstance> _sceneHandle;
-
-    public IEnumerator LoadScene()
-    {
-        _sceneHandle = Addressables.LoadSceneAsync(
-            _sceneAddress,
-            LoadSceneMode.Additive, // 叠加模式，不卸载当前场景
-            activateOnLoad: true
-        );
-
-        while (!_sceneHandle.IsDone)
-        {
-            Debug.Log($"场景加载进度: {_sceneHandle.PercentComplete:P0}");
-            yield return null;
-        }
-
-        Debug.Log("场景加载完成");
-    }
-
-    public IEnumerator UnloadScene()
-    {
-        if (_sceneHandle.IsValid())
-        {
-            var unloadHandle = Addressables.UnloadSceneAsync(_sceneHandle);
-            yield return unloadHandle;
-        }
-    }
-}
-```
 
 ## 热更新检查（远程内容更新）
 ```cs
@@ -539,15 +206,15 @@ Update Build 获取已发布内容对应的addressables_content_state.bin，把�
 
 例如初始版本：
 
-> catalog v1:  
-> HotCode → hotcode_aaa.bundle  
-> Lobby   → lobby_111.bundle  
+> catalog v1:
+> HotCode → hotcode_aaa.bundle
+> Lobby   → lobby_111.bundle
 
 只修改热更新 DLL 后：
 
-> catalog v2:  
-> HotCode → hotcode_bbb.bundle   新 Bundle  
-> Lobby   → lobby_111.bundle     继续引用旧 Bundle  
+> catalog v2:
+> HotCode → hotcode_bbb.bundle   新 Bundle
+> Lobby   → lobby_111.bundle     继续引用旧 Bundle
 
 客户端只需要下载新 Catalog 和 hotcode_bbb.bundle。
 
@@ -556,3 +223,62 @@ Update Build 适合：
 * 修改远端 Prefab、图片、配置表。
 * 修改活动和业务逻辑。
 * 不需要修改 Player 原生/AOT 部分的内容更新。
+
+## Addressables 和 Task
+在 Unity 中，Addressables 负责异步加载资源，`Task` 让你用 `async/await` 等待加载结果。
+
+```cs
+AsyncOperationHandle<GameObject> handle = Addressables.LoadAssetAsync<GameObject>("Player");
+```
+`Addressables.LoadAssetAsync` 返回的是 `AsyncOperationHandle<T>`，它包含：
+- Result：加载结果。
+- Status：成功还是失败。
+- Completed：完成时触发的回调。
+- Task：供 await 等待的任务。
+
+```cs
+GameObject prefab = await handle.Task;
+```
+类似于协程，await 不会阻塞 Unity 主线程。 资源还没加载好时，当前方法暂停，Unity 继续执行后续帧；加载完成后，方法继续执行。
+
+```cs 协程和Task代码实例
+// 在协程中yield return
+IEnumerator LoadPlayer()
+{
+    var handle = Addressables.LoadAssetAsync<GameObject>("Player");
+
+    yield return handle;
+
+    if (handle.Status == AsyncOperationStatus.Succeeded)
+        Instantiate(handle.Result);
+
+    // 保存 handle，在不再使用资源和实例时释放。
+}
+
+// 使用async/await
+async Task LoadPlayerAsync()
+{
+    var handle = Addressables.LoadAssetAsync<GameObject>("Player");
+
+    await handle.Task;
+
+    if (handle.Status == AsyncOperationStatus.Succeeded)
+        Instantiate(handle.Result);
+
+    // 同样需要保存 handle，之后释放。
+}
+```
+
+| 写法 | 方法内能否使用 `await` | 调用者能否 `await` | 异常如何处理 |
+|---|---|---|---|
+| `async Task SomeMethod()` | 可以 | 可以 | 异常记录在返回的 Task 中，调用者 `await` 时抛出 |
+| `async void SomeMethod()` | 可以 | 不可以 | 异常交给同步上下文，调用者通常无法捕获 |
+| `Task SomeMethod()` | 不可以直接使用 | 可以 | 直接抛出的异常在调用时捕获；返回 Task 的异常在 `await` 时捕获 |
+
+等待完成之后，Addressables 的引用计数依然存在，需要在资源不再使用时调用：
+```cs
+Addressables.Release(handle);
+```
+如果通过普通 Instantiate 创建了实例，要保留资源句柄直到相关实例不再需要资源；如果使用 Addressables.InstantiateAsync，通常通过 Addressables.ReleaseInstance 释放实例。
+
+`WaitForCompletion()` 则不同：它会同步等待、占住调用线程；`await handle.Task` 才是让出执行权、等待后继续。
